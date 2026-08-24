@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7" fill="#111114" />
+  <text
+    x="16"
+    y="23"
+    text-anchor="middle"
+    font-family="Bebas Neue, Impact, sans-serif"
+    font-size="22"
+    letter-spacing="0.5"
+    fill="#d4af5a"
+  >S</text>
+</svg>
