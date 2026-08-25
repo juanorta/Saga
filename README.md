@@ -7,9 +7,9 @@ product brief.
 
 ```bash
 npm install
-npm run dev      # vite dev server on http://localhost:5173
+npm run dev      # http://localhost:5173/Saga/  ( / redirects there )
 npm run build    # typecheck + production build to dist/
-npm run preview  # serve the production build
+npm run preview  # http://localhost:4173/Saga/
 npm run lint     # oxlint
 ```
 
@@ -43,5 +43,12 @@ values, active state, and awards. Display type is Bebas Neue, body is Inter.
 
 ## Deployment
 
-`vite.config.ts` sets `base: '/Saga/'` for production so the build works on GitHub
-Pages; dev still serves from `/`.
+Pushing to `main` or `poc-1` builds and publishes to GitHub Pages via
+`.github/workflows/deploy.yml` — live at **https://juanorta.github.io/Saga/**.
+
+`vite.config.ts` sets `base: '/Saga/'` unconditionally so dev, `preview`, and
+production resolve assets identically. Do not scope it to `command === 'build'`:
+`vite preview` runs as `serve` and would then host a `/Saga/`-prefixed bundle at
+the root, 404-ing every asset.
+
+One-time repo setup: **Settings → Pages → Source: GitHub Actions**.
