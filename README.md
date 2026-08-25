@@ -41,14 +41,34 @@ with a single cinematic accent — gold. Era and entry type are **never** encode
 hue; hierarchy comes from weight, size, and spacing, and gold is reserved for stat
 values, active state, and awards. Display type is Bebas Neue, body is Inter.
 
-## Deployment
+## POC previews
 
-Pushing to `main` or `poc-1` builds and publishes to GitHub Pages via
-`.github/workflows/deploy.yml` — live at **https://juanorta.github.io/Saga/**.
+Design directions live on `poc-*` branches and are previewed side by side, so
+they can be compared on a phone before anything is promoted to `main`.
 
-`vite.config.ts` sets `base: '/Saga/'` unconditionally so dev, `preview`, and
-production resolve assets identically. Do not scope it to `command === 'build'`:
-`vite preview` runs as `serve` and would then host a `/Saga/`-prefixed bundle at
-the root, 404-ing every asset.
+| URL | What |
+| --- | --- |
+| https://juanorta.github.io/Saga/ | Gallery of every POC |
+| https://juanorta.github.io/Saga/poc-1/ | A single POC |
 
-One-time repo setup: **Settings → Pages → Source: GitHub Actions**.
+Start a new direction with `git checkout -b poc-2`; push it and it appears in the
+gallery automatically.
+
+### How it works
+
+Pages hosts a *single* site, so deploying one branch at a time would let each POC
+clobber the last. `.github/workflows/deploy.yml` therefore rebuilds **every**
+`poc-*` branch on every push, each into its own subpath, and publishes them as
+one artifact. Previews stay comparable and the site never holds a stale mix.
+
+Each branch is built with `VITE_BASE=/Saga/<branch>/`, which `vite.config.ts`
+reads. Keep that base unconditional — do *not* scope it to `command === 'build'`:
+`vite preview` runs as `serve`, so a build-only base makes preview host a
+prefixed bundle at the root and 404 every asset.
+
+### One-time repo setup
+
+1. **Settings → Pages → Source: `GitHub Actions`**
+2. **Settings → Environments → `github-pages` → Deployment branches and tags** —
+   add a rule for `poc-*`. By default this environment only accepts the default
+   branch, and deploys from POC branches are rejected after a successful build.

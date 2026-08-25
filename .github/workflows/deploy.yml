@@ -1,18 +1,19 @@
-name: Deploy to GitHub Pages
+name: Deploy POC previews to GitHub Pages
 
+# Pages hosts a single site, so a per-branch deploy would let each POC clobber
+# the last. Instead every push rebuilds ALL poc-* branches into their own
+# subpath and publishes them together — the previews stay comparable, and the
+# site never holds a stale mix.
 on:
   push:
-    branches: [main, poc-1]
+    branches: ['poc-*']
   workflow_dispatch:
 
-# Allow the workflow to publish to Pages via OIDC.
 permissions:
   contents: read
   pages: write
   id-token: write
 
-# Let a running deploy finish rather than cancelling it mid-publish, but only
-# queue one follow-up.
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -22,23 +23,113 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # need every poc-* branch, not just the pushed one
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
-      - run: npm ci
+      - name: Build each POC branch into its own subpath
+        run: |
+          set -euo pipefail
+          mkdir -p site
 
-      # Typecheck runs as part of `build` (tsc -b && vite build), so a type
-      # error fails the deploy rather than shipping a broken bundle.
-      - run: npm run build
+          branches=$(git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/poc-*' | sed 's|^origin/||')
+          if [ -z "$branches" ]; then
+            echo "No poc-* branches found."; exit 1
+          fi
+
+          for branch in $branches; do
+            echo "::group::$branch"
+            git checkout -B "$branch" "origin/$branch" --quiet
+
+            # A POC branch may predate the Vite setup, or be a non-app spike.
+            if [ ! -f package.json ]; then
+              echo "no package.json — skipping"; echo "::endgroup::"; continue
+            fi
+
+            if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+            # Vite reads this; it must match where Pages will serve the branch.
+            VITE_BASE="/Saga/$branch/" npm run build
+
+            rm -rf "site/$branch"
+            mv dist "site/$branch"
+            echo "::endgroup::"
+          done
+
+      - name: Generate the gallery index
+        run: |
+          set -euo pipefail
+          {
+            cat <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+          <meta name="theme-color" content="#0b0b0d">
+          <title>Saga — POC previews</title>
+          <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+          <style>
+            :root { color-scheme: dark; }
+            * { box-sizing: border-box; margin: 0; padding: 0; }
+            body {
+              background: #0b0b0d; color: #f2f0ea;
+              font-family: Inter, system-ui, sans-serif;
+              min-height: 100svh; padding: 2.5rem 1.25rem 4rem;
+              display: flex; justify-content: center;
+            }
+            .wrap { width: 100%; max-width: 34rem; }
+            h1 {
+              font-family: 'Bebas Neue', Impact, sans-serif; font-size: clamp(2.5rem, 12vw, 4rem);
+              letter-spacing: .04em; color: #d4af5a; line-height: .9; text-align: center;
+            }
+            .sub { text-align: center; color: #8a8798; font-size: .75rem; margin-top: .5rem; letter-spacing: .1em; text-transform: uppercase; }
+            ul { list-style: none; margin-top: 2.25rem; display: grid; gap: .625rem; }
+            a {
+              display: block; padding: 1rem 1.125rem; border: 1px solid rgba(255,255,255,.1);
+              border-radius: .625rem; background: #141417; text-decoration: none; color: inherit;
+              transition: border-color .15s, background .15s;
+            }
+            a:hover, a:focus-visible { border-color: rgba(212,175,90,.45); background: #191a1e; outline: none; }
+            .name { font-family: 'Bebas Neue', Impact, sans-serif; font-size: 1.35rem; letter-spacing: .04em; color: #d4af5a; }
+            .msg { font-size: .8125rem; color: rgba(242,240,234,.72); margin-top: .25rem; line-height: 1.5; }
+            .when { font-size: .6875rem; color: #8a8798; margin-top: .375rem; }
+            footer { margin-top: 2.5rem; text-align: center; font-size: .6875rem; color: #55535f; }
+          </style>
+          </head>
+          <body><div class="wrap">
+          <h1>SAGA</h1>
+          <p class="sub">POC previews</p>
+          <ul>
+          HTML
+
+            for dir in site/*/; do
+              branch=$(basename "$dir")
+              subject=$(git log -1 --format='%s' "origin/$branch")
+              when=$(git log -1 --format='%cd' --date=format:'%b %-d, %Y' "origin/$branch")
+              # Escape for HTML so a commit subject with & or < cannot break the page.
+              esc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+              printf '<li><a href="./%s/"><div class="name">%s</div><div class="msg">%s</div><div class="when">%s</div></a></li>\n' \
+                "$branch" "$(esc "$branch")" "$(esc "$subject")" "$(esc "$when")"
+            done
+
+            cat <<'HTML'
+          </ul>
+          <footer>Rebuilt on every push to a poc-* branch.</footer>
+          </div></body></html>
+          HTML
+          } > site/index.html
+
+          echo "Published previews:"; ls -1 site
 
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: site
 
   deploy:
     needs: build
